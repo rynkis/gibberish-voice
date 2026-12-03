@@ -57,6 +57,15 @@ const PAUSES: Record<Ending, number> = {
   ellipsis: 0.65,
 };
 
+/** 四声音高轮廓（半音，相对该音节基准）：起点 / 中段峰值 / 终值。 */
+const TONE_CONTOURS: Record<0 | 1 | 2 | 3 | 4, readonly [number, number, number]> = {
+  1: [3, 3, 2], // 高平 55
+  2: [-1, 2, 5], // 升 35
+  3: [0, -4, 1], // 降升 214
+  4: [5, 1, -4], // 降 51
+  0: [-2, -2, -3], // 轻声：低平
+};
+
 interface ConsonantShape {
   /** Fraction of the syllable the consonant occupies. */
   length: number;
@@ -175,25 +184,38 @@ export function plan(text: string, voice: ResolvedVoice): Timeline {
         if (final && ending !== 'none') dur *= 1.35; // phrase-final lengthening
         if (ending === 'ellipsis' && fromEnd < 2) dur *= 1.3;
         if (word.shout) dur *= 1.1;
+        if (syl.tone === 0) dur *= 0.75;
 
         // ---- Pitch (in semitones relative to the voice's base pitch) --------
-        const declination = (1.2 - 2.4 * p) * 1.5 * R; // pitch drifts down across a phrase
-        const accent = syl.stressed ? 2.2 * R : word.minor ? -0.5 * R : 0;
-        const nudge = (rng() - 0.5) * 2 * R;
-        const shout = word.shout ? 3 + 2 * R : 0;
-        const st0 = declination + nudge + phraseLift + shout;
-        let stPeak = st0 + accent;
-        let stEnd = st0 - 0.4 * R;
-        if (final) {
-          if (ending === 'question') {
-            stPeak = st0 + 3 * R;
-            stEnd = st0 + 10 * R; // questions rise at the end
-          } else if (ending === 'comma') {
-            stEnd = st0 + 1.5 * R; // continuation rise
-          } else if (ending === 'ellipsis') {
-            stEnd = st0 - 3 * R;
-          } else {
-            stEnd = st0 - 4 * R; // final lowering
+        let st0: number;
+        let stPeak: number;
+        let stEnd: number;
+        if (syl.tone !== undefined) {
+          const c = TONE_CONTOURS[syl.tone];
+          const scale = 0.7 + 0.3 * R;
+          const drift = (1.2 - 2.4 * p) * 0.5 * R;
+          st0 = drift + c[0] * scale;
+          stPeak = drift + c[1] * scale;
+          stEnd = drift + c[2] * scale;
+        } else {
+          const declination = (1.2 - 2.4 * p) * 1.5 * R; // pitch drifts down across a phrase
+          const accent = syl.stressed ? 2.2 * R : word.minor ? -0.5 * R : 0;
+          const nudge = (rng() - 0.5) * 2 * R;
+          const shout = word.shout ? 3 + 2 * R : 0;
+          st0 = declination + nudge + phraseLift + shout;
+          stPeak = st0 + accent;
+          stEnd = st0 - 0.4 * R;
+          if (final) {
+            if (ending === 'question') {
+              stPeak = st0 + 3 * R;
+              stEnd = st0 + 10 * R; // questions rise at the end
+            } else if (ending === 'comma') {
+              stEnd = st0 + 1.5 * R; // continuation rise
+            } else if (ending === 'ellipsis') {
+              stEnd = st0 - 3 * R;
+            } else {
+              stEnd = st0 - 4 * R; // final lowering
+            }
           }
         }
 
@@ -201,6 +223,7 @@ export function plan(text: string, voice: ResolvedVoice): Timeline {
         let amp = (syl.stressed ? 1 : word.minor ? 0.72 : 0.84) * (1 - 0.15 * p) * phraseGain;
         if (word.shout) amp *= 1.35;
         if (ending === 'ellipsis' && fromEnd < 2) amp *= 0.6;
+        if (syl.tone === 0) amp *= 0.8;
         const bright = (word.shout ? 4 : 0) + (exclaim ? 1.5 : 0) + (syl.stressed ? 0.5 : 0);
 
         const start = t;

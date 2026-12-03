@@ -78,6 +78,15 @@ describe('parse', () => {
     expect(parse('42')[0]!.words[0]!.syllables).toHaveLength(2);
   });
 
+  it('parses Chinese syllables with pinyin initials/finals and tones', () => {
+    const syl = (text: string) => parse(text)[0]!.words.flatMap((w) => w.syllables);
+    expect(syl('你好').map((s) => s.tone)).toEqual([3, 3]);
+    const zg = syl('中国');
+    expect(zg.map((s) => s.tone)).toEqual([1, 2]);
+    expect(zg[0]!.coda.length).toBe(1); // ong 的 ng 韵尾
+    expect(syl('吗')[0]!.tone).toBe(0);
+  });
+
   it('returns nothing for empty or punctuation-only text', () => {
     expect(parse('')).toEqual([]);
     expect(parse(' ... !? ')).toEqual([]);

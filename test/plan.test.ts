@@ -76,6 +76,15 @@ describe('plan', () => {
     expect(duration).toBeGreaterThan(0);
     expect(charTimes).toEqual([]);
   });
+
+  it('applies Mandarin tone contours (falling 4 vs rising 2)', () => {
+    const voice = resolveVoice({ melody: 0.5 });
+    const voiced = (text: string) => plan(text, voice).keys.filter((k) => k.voice > 0);
+    const shi4 = voiced('是');
+    expect(shi4.at(-1)!.pitch).toBeLessThan(shi4[0]!.pitch); // 4声：降
+    const shi2 = voiced('时');
+    expect(shi2.at(-1)!.pitch).toBeGreaterThan(shi2[0]!.pitch); // 2声：升
+  });
 });
 
 describe('resolveVoice', () => {

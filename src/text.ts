@@ -17,6 +17,7 @@ import {
   type VowelId,
 } from './phonetics.js';
 import { hashString } from './random.js';
+import { analyzeChinese, chineseSyllable, type ZhSyllable } from './zh.js';
 
 export interface Syllable {
   /** One vowel, or two for a diphthong. */
@@ -29,6 +30,8 @@ export interface Syllable {
   start: number;
   end: number;
   stressed: boolean;
+  /** 仅中文音节：0=轻声，1–4 为四声。 */
+  tone?: 0 | 1 | 2 | 3 | 4;
 }
 
 export interface Word {
@@ -160,10 +163,23 @@ function analyzeWord(token: string, start: number): Word {
     alphabetRun = [];
   };
 
+  const zh = new Map<number, ZhSyllable>();
+  for (const m of token.matchAll(/\p{Script=Han}+/gu)) {
+    const runStart = start + (m.index ?? 0);
+    for (const z of analyzeChinese(m[0], runStart)) zh.set(z.index, z);
+  }
+
   let offset = 0;
   for (const ch of token) {
     const index = start + offset;
     offset += ch.length;
+    const zhSyl = zh.get(index);
+    if (zhSyl) {
+      flushLatin();
+      flushAlphabet();
+      syllables.push(chineseSyllable(zhSyl, index, index + zhSyl.length));
+      continue;
+    }
     if (ch === "'" || ch === '’' || /\p{M}/u.test(ch)) continue;
     if (/\p{L}/u.test(ch)) {
       letterCount++;
