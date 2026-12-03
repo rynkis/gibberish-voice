@@ -95,4 +95,9 @@ describe('resolveVoice', () => {
     expect(v.breathiness).toBe(1);
     expect(v.mouth).toBe(0.75);
   });
+
+  it('defaults and validates source', () => {
+    expect(resolveVoice({}).source).toBe('buzz');
+    expect(resolveVoice({ source: 'tone' }).source).toBe('tone');
+  });
 });

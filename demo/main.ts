@@ -2,7 +2,9 @@ import { DEFAULT_VOICE, presets, speak, type PresetName, type Speech, type Voice
 import { Creature, hueForPitch } from './creature.js';
 
 type VoiceState = Required<Voice>;
-type KnobKey = keyof VoiceState;
+type KnobKey =
+  | 'pitch' | 'size' | 'rate' | 'melody' | 'breathiness' | 'roughness' | 'shakiness'
+  | 'mouth' | 'volume' | 'seed' | 'toneRatio' | 'toneCutoff' | 'toneQ';
 
 interface Knob {
   key: KnobKey;
@@ -24,10 +26,13 @@ const KNOBS: Knob[] = [
   { key: 'melody', label: 'Melody', hint: 'From flat and robotic to sing-song.', min: 0, max: 1, step: 0.01, format: pct },
   { key: 'breathiness', label: 'Breathiness', hint: 'From a clear voice to a whisper.', min: 0, max: 1, step: 0.01, format: pct },
   { key: 'roughness', label: 'Roughness', hint: 'Grit and growl.', min: 0, max: 1, step: 0.01, format: pct },
-  { key: 'shakiness', label: 'Shakiness', hint: 'From steady to quavering, like an old or scared voice.', min: 0, max: 1, step: 0.01, format: pct },
+  { key: 'shakiness', label: 'Shakiness', hint: 'From steady to quavering.', min: 0, max: 1, step: 0.01, format: pct },
   { key: 'mouth', label: 'Mouth', hint: 'Mutter through closed lips, or speak up clearly.', min: 0, max: 1, step: 0.01, format: pct },
   { key: 'volume', label: 'Volume', hint: '', min: 0, max: 1, step: 0.01, format: pct },
   { key: 'seed', label: 'Seed', hint: 'Same line, different take.', min: 0, max: 99, step: 1, format: (v) => String(Math.round(v)) },
+  { key: 'toneRatio', label: 'Tone Ratio', hint: 'Pure-tone pitch multiple of the syllable.', min: 0.5, max: 6, step: 0.05, format: (v) => `${v.toFixed(2)}×` },
+  { key: 'toneCutoff', label: 'Tone Cutoff', hint: 'Pure-tone filter cutoff.', min: 200, max: 8000, step: 10, log: true, format: (v) => `${Math.round(v)} Hz` },
+  { key: 'toneQ', label: 'Tone Q', hint: 'Pure-tone filter resonance.', min: 0.1, max: 10, step: 0.1, format: (v) => v.toFixed(1) },
 ];
 
 const NAMES: Record<PresetName, string> = {
@@ -74,6 +79,8 @@ const nametag = $<HTMLSpanElement>('nametag');
 const castEl = $<HTMLDivElement>('cast');
 const knobsEl = $<HTMLDivElement>('knobs');
 const codeEl = $<HTMLElement>('code');
+const speakBtn = $<HTMLButtonElement>('speak');
+const speakLabel = $<HTMLElement>('speak-label');
 
 const fullVoice = (v: Voice): VoiceState => ({ ...DEFAULT_VOICE, volume: 0.8, ...v });
 
@@ -109,6 +116,11 @@ function showTyped(text: string, caret: boolean) {
   }
 }
 
+function setPlaying(on: boolean) {
+  speakBtn.setAttribute('aria-pressed', String(on));
+  speakLabel.textContent = on ? 'Pause' : 'Play';
+}
+
 function say() {
   const { ctx, analyser } = ensureAudio();
   current?.stop();
@@ -128,8 +140,10 @@ function say() {
     },
   });
   current = speech;
+  setPlaying(true);
   speech.done.then(() => {
     if (current !== speech) return;
+    setPlaying(false);
     showTyped(text, false);
     backToEdit = window.setTimeout(() => {
       if (current === speech) endSpeaking();
@@ -140,6 +154,16 @@ function say() {
 function endSpeaking() {
   current = null;
   dialogue.classList.remove('is-speaking');
+  setPlaying(false);
+}
+
+function toggleSpeak() {
+  if (current) {
+    current.stop();
+    endSpeaking();
+  } else {
+    say();
+  }
 }
 
 // Clicking the box mid-line skips to the end, like in a game.
@@ -155,7 +179,8 @@ textarea.addEventListener('keydown', (e) => {
     say();
   }
 });
-$('speak').addEventListener('click', say);
+
+speakBtn.addEventListener('click', toggleSpeak);
 
 let extra = 0;
 $('shuffle').addEventListener('click', () => {
@@ -198,10 +223,32 @@ for (const knob of KNOBS) {
     preset = null;
     sync();
   });
-  // Audition the change when the slider is released.
   input.addEventListener('change', say);
   knobsEl.append(wrap);
   inputs.set(knob.key, { input, output, knob });
+}
+
+const ENUM_FIELDS = [
+  { key: 'source', label: 'Source', options: ['buzz', 'tone'] },
+  { key: 'toneWave', label: 'Tone Wave', options: ['sine', 'triangle', 'square', 'sawtooth'] },
+  { key: 'toneFilter', label: 'Tone Filter', options: ['lowpass', 'highpass', 'bandpass', 'notch'] },
+] as const;
+const selects = new Map<string, HTMLSelectElement>();
+for (const f of ENUM_FIELDS) {
+  const wrap = document.createElement('div');
+  wrap.className = 'knob';
+  wrap.innerHTML = `<label for="sel-${f.key}">${f.label}</label><select id="sel-${f.key}">${f.options
+    .map((o) => `<option value="${o}">${o}</option>`)
+    .join('')}</select>`;
+  const sel = wrap.querySelector('select')!;
+  sel.addEventListener('change', () => {
+    voice = { ...voice, [f.key]: sel.value } as VoiceState;
+    preset = null;
+    say();
+    sync();
+  });
+  knobsEl.append(wrap);
+  selects.set(f.key, sel);
 }
 
 function syncKnobs(v: VoiceState) {
@@ -213,6 +260,7 @@ function syncKnobs(v: VoiceState) {
     input.style.setProperty('--fill', `${((s - lo) / (hi - lo)) * 100}%`);
     output.value = knob.format(v[knob.key]);
   }
+  for (const [key, sel] of selects) sel.value = String((v as unknown as Record<string, unknown>)[key]);
 }
 
 // ---- Cast -----------------------------------------------------------------------
@@ -238,13 +286,12 @@ function choose(name: PresetName) {
   const start = performance.now();
   const id = ++tween;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Sliders glide to the new voice so you can see what changed.
   const step = (now: number) => {
     if (id !== tween) return;
     const t = reduce ? 1 : Math.min(1, (now - start) / 380);
     const e = 1 - (1 - t) ** 3;
     const mid = { ...to };
-    for (const k of Object.keys(to) as KnobKey[]) mid[k] = from[k] + (to[k] - from[k]) * e;
+    for (const k of KNOBS.map((kb) => kb.key)) mid[k] = from[k] + (to[k] - from[k]) * e;
     syncKnobs(mid);
     if (t < 1) requestAnimationFrame(step);
   };
@@ -254,27 +301,19 @@ function choose(name: PresetName) {
   say();
 }
 
-// ---- Code snippet ---------------------------------------------------------------
-
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+// ---- Config snippet -------------------------------------------------------------
 
 function renderCode() {
-  const raw = textarea.value.trim() || '…';
-  const line = raw.length > 42 ? `${raw.slice(0, 40)}…` : raw;
-  const str = `<span class="str">'${esc(line.replace(/'/g, "\\'"))}'</span>`;
-  let body: string;
-  if (preset) {
-    body = `speak(${str}, presets.${preset});`;
-  } else {
-    const fields = KNOBS.map((k) => {
-      const v = voice[k.key];
-      const n = k.key === 'pitch' || k.key === 'seed' ? Math.round(v) : Math.round(v * 100) / 100;
-      return `  <span class="key">${k.key}:</span> <span class="num">${n}</span>,`;
-    }).join('\n');
-    body = `speak(${str}, {\n${fields}\n});`;
-  }
-  const imports = preset ? '{ speak, presets }' : '{ speak }';
-  codeEl.innerHTML = `import ${imports} from <span class="str">'gibberish-voice'</span>;\n\n${body}`;
+  const fields = KNOBS.map((k) => {
+    const v = voice[k.key];
+    const n = k.key === 'pitch' || k.key === 'seed' || k.key === 'toneCutoff' ? Math.round(v) : Math.round(v * 100) / 100;
+    return `  <span class="key">${k.key}:</span> <span class="num">${n}</span>,`;
+  });
+  const enums = ENUM_FIELDS.map((f) => {
+    const v = String((voice as unknown as Record<string, unknown>)[f.key]);
+    return `  <span class="key">${f.key}:</span> <span class="str">'${v}'</span>,`;
+  });
+  codeEl.innerHTML = `{\n${[...fields, ...enums].join('\n')}\n}`;
 }
 
 function sync(updateKnobs = true) {
@@ -305,8 +344,6 @@ async function copy(text: string, el: HTMLElement, label?: string) {
   }
 }
 
-const install = document.querySelector<HTMLButtonElement>('.install')!;
-install.addEventListener('click', () => copy(install.dataset.copy!, install));
 const copyCode = $<HTMLButtonElement>('copy-code');
 copyCode.addEventListener('click', () => copy(codeEl.textContent ?? '', copyCode, 'Copy'));
 

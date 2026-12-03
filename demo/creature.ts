@@ -18,7 +18,8 @@ interface Particle {
   size: number;
 }
 
-const KEYS: (keyof Params)[] = ['pitch', 'size', 'rate', 'melody', 'breathiness', 'roughness', 'shakiness', 'mouth'];
+type NumericParam = 'pitch' | 'size' | 'rate' | 'melody' | 'breathiness' | 'roughness' | 'shakiness' | 'mouth';
+const KEYS: NumericParam[] = ['pitch', 'size', 'rate', 'melody', 'breathiness', 'roughness', 'shakiness', 'mouth'];
 
 /** Pitch → hue along a path that makes orcs green, men blue, women pink and fairies gold. */
 export function hueForPitch(pitch: number): number {
@@ -98,6 +99,7 @@ export class Creature {
       const ease = k === 'pitch' ? 0.08 : 0.12;
       this.shown[k] += (this.target[k] - this.shown[k]) * ease;
     }
+    this.shown.source = this.target.source;
 
     let rms = 0;
     if (this.analyser) {
@@ -129,6 +131,7 @@ export class Creature {
     const cy = h * 0.47 + bob - level * R * 0.04;
     const hue = hueForPitch(p.pitch);
     const ghost = Math.max(0, (p.breathiness - 0.6) / 0.4);
+    const pure = p.source === 'tone' ? 1 : 0;
 
     // Shadow on the floor.
     ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
@@ -152,8 +155,8 @@ export class Creature {
       let r = R;
       if (!still) r *= 1 + 0.025 * Math.sin(a * 3 + t * 0.9) + 0.012 * Math.sin(t * 2.2);
       const spike = this.spikes[i % n]!;
-      r += R * p.roughness * 0.16 * (i % 2 === 0 ? spike : -0.35 * spike);
-      if (!still && p.roughness > 0) r += R * p.roughness * level * 0.05 * Math.sin(i * 7 + t * 40);
+      r += R * p.roughness * (1 - 0.8 * pure) * 0.16 * (i % 2 === 0 ? spike : -0.35 * spike);
+      if (!still && p.roughness > 0) r += R * p.roughness * (1 - 0.8 * pure) * level * 0.05 * Math.sin(i * 7 + t * 40);
       let y = Math.sin(a) * r;
       // Ghosts trail off into a wavy hem.
       if (ghost > 0 && Math.sin(a) > 0.2) y += ghost * R * 0.22 * (Math.sin(a) - 0.2) * (1 + 0.5 * Math.sin(Math.cos(a) * 9 + t * 3));

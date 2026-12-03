@@ -138,7 +138,7 @@ export function schedule(
   const rng = createRng(hashString(text, voice.seed ^ 0x5bd1e995));
   const { noise, wander } = sharedBuffers(ctx);
   const nyquistSafe = ctx.sampleRate * 0.45;
-  const { breathiness, roughness, shakiness, melody } = voice;
+  const { breathiness, roughness, shakiness, melody, source, toneWave, toneRatio, toneFilter, toneCutoff, toneQ } = voice;
 
   // ---- Sources --------------------------------------------------------------
   const buzz = ctx.createOscillator();
@@ -154,6 +154,16 @@ export function schedule(
   const breathFilter = ctx.createBiquadFilter();
   breathFilter.type = 'highpass';
   breathFilter.frequency.value = 400;
+
+  // 纯音声源：正弦跟随音节基频，经 4.2kHz 低通，直接并入输出（绕过共振峰）
+  const tone = ctx.createOscillator();
+  tone.type = toneWave;
+  const toneGain = ctx.createGain();
+  toneGain.gain.value = 0;
+  const toneLP = ctx.createBiquadFilter();
+  toneLP.type = toneFilter;
+  toneLP.frequency.value = toneCutoff;
+  toneLP.Q.value = toneQ;
 
   // ---- Pitch perturbation (all in cents, into both oscillators' detune) ------
   const drift = ctx.createBufferSource();
@@ -182,6 +192,7 @@ export function schedule(
   for (const mod of [driftGain, jitterGain, tremorPitch]) {
     mod.connect(buzz.detune);
     mod.connect(sub.detune);
+    mod.connect(tone.detune);
   }
   drift.connect(driftGain);
   jitter.connect(jitterGain);
@@ -220,6 +231,7 @@ export function schedule(
   let node: AudioNode = ampMod;
   for (const f of formants) node = node.connect(f);
   node.connect(shelf).connect(makeup).connect(limiter).connect(master);
+  tone.connect(toneGain).connect(toneLP).connect(makeup);
   master.connect(options.destination ?? ctx.destination);
 
   // ---- Automation ------------------------------------------------------------
@@ -231,10 +243,12 @@ export function schedule(
       param.linearRampToValueAtTime(value(keys[i]!), when + keys[i]!.t);
     }
   };
-  automate(voiceEnv.gain, (k) => k.voice);
-  automate(breathEnv.gain, (k) => k.noise);
+  automate(voiceEnv.gain, (k) => (source === 'tone' ? 0 : k.voice));
+  automate(breathEnv.gain, (k) => (source === 'tone' ? 0 : k.noise));
   automate(buzz.frequency, (k) => k.pitch);
   automate(sub.frequency, (k) => k.pitch / 2);
+  automate(tone.frequency, (k) => Math.min(k.pitch * toneRatio, nyquistSafe));
+  automate(toneGain.gain, (k) => (source === 'tone' ? k.voice * 1.3 : 0));
   automate(shelf.gain, (k) => k.bright);
   formants.forEach((filter, i) => {
     const bw = BANDWIDTHS[i]! * widen;
@@ -243,10 +257,11 @@ export function schedule(
   });
 
   // ---- Start / stop ----------------------------------------------------------
-  const sources: AudioScheduledSourceNode[] = [buzz, sub, breath, drift, jitter, tremor];
+  const sources: AudioScheduledSourceNode[] = [buzz, sub, breath, drift, jitter, tremor, tone];
   const offset = (s: number) => (rng() * BUFFER_SECONDS * s) % BUFFER_SECONDS;
   buzz.start(when);
   sub.start(when);
+  tone.start(when);
   tremor.start(when);
   breath.start(when, offset(1));
   drift.start(when, offset(1));
