@@ -60,7 +60,8 @@ const ENDING_PRIORITY: Record<Ending, number> = {
   question: 6,
 };
 
-const TOKEN = /[\p{L}\p{M}\p{N}'’]+|\.{2,}|…|\s[-–—]+\s|[–—]+|[.,;:!?\n]/gu;
+const TOKEN =
+  /[\p{L}\p{M}\p{N}'’]+|\.{2,}|…+|\s[-–—～－〜]+\s|[-–—～－〜]+|[.,;:!?\n，、。．！？；：]/gu;
 const HAS_ALNUM = /[\p{L}\p{N}]/u;
 const SYLLABIC_SCRIPT =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Yi}]/u;
@@ -68,20 +69,28 @@ const FALLBACK_VOWELS: readonly VowelId[] = ['a', 'e', 'i', 'o', 'u', 'ae', 'A',
 const FALLBACK_ONSETS = ['', 'k', 's', 't', 'n', 'h', 'm', 'y', 'r', 'w', 'g', 'd', 'b', 'p'];
 
 function punctuationEnding(token: string): Ending {
-  if (token.length > 1 && token.includes('.')) return 'ellipsis';
+  if (token.length > 1 && (token.includes('.') || token.includes('…'))) return 'ellipsis';
   switch (token.trim()[0]) {
     case '…':
       return 'ellipsis';
     case ',':
     case ';':
     case ':':
+    case '，':
+    case '、':
+    case '；':
+    case '：':
       return 'comma';
     case '!':
+    case '！':
       return 'exclaim';
     case '?':
+    case '？':
       return 'question';
     case '.':
     case '\n':
+    case '。':
+    case '．':
       return 'period';
     default:
       return 'dash';

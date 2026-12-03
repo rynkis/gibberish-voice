@@ -82,4 +82,21 @@ describe('parse', () => {
     expect(parse('')).toEqual([]);
     expect(parse(' ... !? ')).toEqual([]);
   });
+
+  it('supports full-width punctuation', () => {
+    expect(parse('你好，世界！你好吗？等等……好吧。').map((p) => p.ending)).toEqual([
+      'comma',
+      'exclaim',
+      'question',
+      'ellipsis',
+      'period',
+    ]);
+    expect(parse('一、二；三：四——五').map((p) => p.ending)).toEqual([
+      'comma',
+      'comma',
+      'comma',
+      'dash',
+      'none',
+    ]);
+  });
 });
